@@ -1,15 +1,24 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { TestHarnessOptions } from '@chrischall/mcp-utils/test';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  CONFIRM_ENV_KEYS,
+  ELICIT_ACCEPT,
+  ELICIT_DECLINE,
+  callConfirmed,
+  confirmPreview,
+  createTestHarness,
+  fakeJwt,
+  parseToolResult,
+  restoreEnvAfterEach,
+  textOf,
+  type TestHarnessOptions,
+} from '@chrischall/mcp-utils/test';
 import { buildNotificationBody } from '../src/tools/writes.js';
 import { AlphaPortalClient } from '../src/client.js';
 import { nullSessionIO } from '../src/session.js';
 import { registerWriteTools } from '../src/tools/writes.js';
-import { createTestHarness, parseToolResult } from './helpers.js';
 
-function jwt(exp: number): string {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b64({ alg: 'HS512' })}.${b64({ exp })}.sig`;
-}
+/** A minimal unsigned JWT with the given `exp` (seconds). */
+const jwt = (exp: number): string => fakeJwt({ exp }, { alg: 'HS512' });
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
 describe('buildNotificationBody', () => {
@@ -42,17 +51,9 @@ describe('buildNotificationBody', () => {
 });
 
 describe('write tools confirm gate', () => {
-  const ENV_KEYS = ['MCP_CONFIRM_MODE', 'MCP_CONFIRM_TTL_SECONDS', 'MCP_CONFIRM_SECRET'] as const;
-  let savedEnv: Record<string, string | undefined>;
+  restoreEnvAfterEach(CONFIRM_ENV_KEYS);
   beforeEach(() => {
-    savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-    for (const k of ENV_KEYS) delete process.env[k];
-  });
-  afterEach(() => {
-    for (const k of ENV_KEYS) {
-      if (savedEnv[k] === undefined) delete process.env[k];
-      else process.env[k] = savedEnv[k];
-    }
+    for (const k of CONFIRM_ENV_KEYS) delete process.env[k];
   });
 
   async function harnessWithMock(options?: TestHarnessOptions, userName = 'parent-a@example.com') {
@@ -105,18 +106,13 @@ describe('write tools confirm gate', () => {
       willSend: Record<string, unknown>;
     };
   };
-  const text = (r: { content?: unknown }) =>
-    ((r.content as Array<{ type: string; text: string }>)[0]?.text ?? '');
 
   it('radius edit phase 1 returns a preview + token and makes no write call', async () => {
     const { harness, calls } = await harnessWithMock();
-    const result = await harness.callTool('alphaportal_edit_walk_radius', {
+    const parsed = (await confirmPreview(harness, 'alphaportal_edit_walk_radius', {
       studentId: 42,
       radiusMeters: 800,
-    });
-    const parsed = parseToolResult<PhaseOne>(result);
-    expect(parsed.status).toBe('confirmation-required');
-    expect(parsed.confirmToken).toEqual(expect.any(String));
+    })) as PhaseOne;
     expect(parsed.preview).toEqual({
       action: 'Edit walk-zone radius',
       method: 'POST',
@@ -153,11 +149,7 @@ describe('write tools confirm gate', () => {
 
   it('radius edit phase 2 with the token performs the write exactly once', async () => {
     const { harness, calls } = await harnessWithMock();
-    const args = { studentId: 42, radiusMeters: 800 };
-    const { confirmToken } = parseToolResult<PhaseOne>(
-      await harness.callTool('alphaportal_edit_walk_radius', args),
-    );
-    const result = await harness.callTool('alphaportal_edit_walk_radius', { ...args, confirmToken });
+    const result = await callConfirmed(harness, 'alphaportal_edit_walk_radius', { studentId: 42, radiusMeters: 800 });
     expect(result.isError).toBeFalsy();
     expect(parseToolResult<{ ok: boolean }>(result)).toEqual({ ok: true });
     expect(calls('radius-edit')).toBe(1);
@@ -172,7 +164,7 @@ describe('write tools confirm gate', () => {
     );
     await harness.callTool('alphaportal_edit_walk_radius', { ...args, confirmToken });
     const replay = await harness.callTool('alphaportal_edit_walk_radius', { ...args, confirmToken });
-    expect(text(replay)).toContain('TOKEN_REUSED');
+    expect(textOf(replay)).toContain('TOKEN_REUSED');
     expect(calls('radius-edit')).toBe(1);
     await harness.close();
   });
@@ -187,7 +179,7 @@ describe('write tools confirm gate', () => {
       radiusMeters: 1600,
       confirmToken,
     });
-    expect(text(changed)).toContain('DRAFT_CHANGED');
+    expect(textOf(changed)).toContain('DRAFT_CHANGED');
     expect(calls('radius-edit')).toBe(0);
     await harness.close();
   });
@@ -202,7 +194,7 @@ describe('write tools confirm gate', () => {
       radiusMeters: 800,
       confirmToken,
     });
-    expect(text(other)).toContain('TOKEN_INVALID');
+    expect(textOf(other)).toContain('TOKEN_INVALID');
     expect(calls('radius-edit')).toBe(0);
     await harness.close();
   });
@@ -214,7 +206,7 @@ describe('write tools confirm gate', () => {
     const args = { studentId: 42, radiusMeters: 800 };
     const { confirmToken } = parseToolResult<PhaseOne>(await a.harness.callTool('alphaportal_edit_walk_radius', args));
     const cross = await b.harness.callTool('alphaportal_edit_walk_radius', { ...args, confirmToken });
-    expect(text(cross)).toContain('TOKEN_INVALID');
+    expect(textOf(cross)).toContain('TOKEN_INVALID');
     expect(b.calls('radius-edit')).toBe(0);
     // The same account still redeems it.
     const same = await a.harness.callTool('alphaportal_edit_walk_radius', { ...args, confirmToken });
@@ -234,18 +226,14 @@ describe('write tools confirm gate', () => {
   });
 
   it('a client that accepts the elicitation prompt gets the write', async () => {
-    const { harness, calls } = await harnessWithMock({
-      elicitation: async () => ({ action: 'accept', content: { confirmed: true } }),
-    });
+    const { harness, calls } = await harnessWithMock(ELICIT_ACCEPT);
     await harness.callTool('alphaportal_edit_walk_radius', { studentId: 42, radiusMeters: 800 });
     expect(calls('radius-edit')).toBe(1);
     await harness.close();
   });
 
   it('a client that declines the elicitation prompt gets no write', async () => {
-    const { harness, calls } = await harnessWithMock({
-      elicitation: async () => ({ action: 'decline' }),
-    });
+    const { harness, calls } = await harnessWithMock(ELICIT_DECLINE);
     await harness.callTool('alphaportal_edit_walk_radius', { studentId: 42, radiusMeters: 800 });
     expect(calls('radius-edit')).toBe(0);
     await harness.close();
@@ -291,12 +279,10 @@ describe('write tools confirm gate', () => {
 
   it('set_notification phase 1 previews the flattened body and makes no write call', async () => {
     const { harness, calls } = await harnessWithMock();
-    const result = await harness.callTool('alphaportal_set_notification', {
+    const parsed = (await confirmPreview(harness, 'alphaportal_set_notification', {
       studentId: 7,
       preferences: { schoolArrival: { pushAm: true } },
-    });
-    const parsed = parseToolResult<PhaseOne>(result);
-    expect(parsed.status).toBe('confirmation-required');
+    })) as PhaseOne;
     expect(parsed.preview).toMatchObject({
       action: 'Set notification preferences',
       method: 'POST',
@@ -310,11 +296,10 @@ describe('write tools confirm gate', () => {
 
   it('set_notification phase 2 with the token performs the write exactly once', async () => {
     const { harness, calls } = await harnessWithMock();
-    const args = { studentId: 7, preferences: { schoolArrival: { pushAm: true } } };
-    const { confirmToken } = parseToolResult<PhaseOne>(
-      await harness.callTool('alphaportal_set_notification', args),
-    );
-    const result = await harness.callTool('alphaportal_set_notification', { ...args, confirmToken });
+    const result = await callConfirmed(harness, 'alphaportal_set_notification', {
+      studentId: 7,
+      preferences: { schoolArrival: { pushAm: true } },
+    });
     expect(result.isError).toBeFalsy();
     expect(calls('setnotification')).toBe(1);
     await harness.close();

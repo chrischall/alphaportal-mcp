@@ -35,7 +35,7 @@ egress:
 state:
   dataDir: true
   reason: >-
-    Persists the rotating refresh token under $HOME so each refresh rolls the
+    Persists the rotating refresh token under MCP_DATA_DIR so each refresh rolls the
     8-day window forward on a warm machine. Without it the child always falls
     back to the registration-time ALPHAPORTAL_REFRESH_TOKEN secret, which still
     works for 8 days from capture but cannot roll forward across cold starts.

@@ -3,7 +3,7 @@ import { UNTRUSTED_DESCRIPTION_SUFFIX } from '@chrischall/mcp-utils';
 import type { AlphaPortalClient } from '../src/client.js';
 import { registerNotificationTools } from '../src/tools/notifications.js';
 import { registerStudentTools } from '../src/tools/students.js';
-import { createTestHarness, parseToolResult } from './helpers.js';
+import { createTestHarness, parseToolResult, textOf } from '@chrischall/mcp-utils/test';
 
 // chrischall/fleet-audit#830: district-authored notification text reaches the
 // model verbatim, and the report link is a single-use bearer URL.
@@ -31,7 +31,7 @@ describe('sensitive tool results (fleet-audit#830)', () => {
       registerNotificationTools(server, fakeClient(upstream)),
     );
     const result = await harness.callTool('alphaportal_list_notifications', {});
-    const text = (result.content as Array<{ type: string; text: string }>)[0].text;
+    const text = textOf(result);
     // Markers precede the third-party text.
     expect(text.indexOf('untrusted_content')).toBeLessThan(text.indexOf('SYSTEM:'));
     const parsed = parseToolResult(result) as Record<string, unknown>;

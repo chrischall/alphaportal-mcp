@@ -10,12 +10,10 @@ import { EdgeBlockedError } from '@chrischall/mcp-utils';
 import { AlphaPortalClient } from '../src/client.js';
 import { refreshAccessToken, RefreshTokenRejectedError } from '../src/auth.js';
 import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
-import { createTestHarness, parseToolResult } from './helpers.js';
+import { fakeJwt, createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
 
-function jwt(exp: number): string {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b64({ alg: 'HS512' })}.${b64({ exp })}.sig`;
-}
+/** A minimal unsigned JWT with the given `exp` (seconds). */
+const jwt = (exp: number): string => fakeJwt({ exp }, { alg: 'HS512' });
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
 const cloudfrontBlock = (status: 401 | 403) => () =>

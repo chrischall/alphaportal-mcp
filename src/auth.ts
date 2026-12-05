@@ -17,10 +17,9 @@
  */
 
 import {
+  assertNotEdgeBlocked,
   decodeJwtExp,
   describeTransportFailure,
-  detectEdgeBlock,
-  EdgeBlockedError,
   withAmbientCancellation,
 } from '@chrischall/mcp-utils';
 import { BASE_URL, REFRESH_PATH } from './endpoints.js';
@@ -135,14 +134,10 @@ export async function refreshAccessToken(
     // cost the user their stored 8-day credential (chrischall/mcp-host#1015).
     // AlphaPortal's own JSON 401 carries no refusal-page markers and falls
     // through to the rejection below.
-    const block = detectEdgeBlock({ body: text, headers: res.headers, status: res.status });
-    if (block) {
-      throw new EdgeBlockedError(res.status, block.vendor, {
-        service: 'AlphaPortal',
-        method: 'POST',
-        path: `/${REFRESH_PATH}`,
-      });
-    }
+    assertNotEdgeBlocked(
+      { body: text, headers: res.headers, status: res.status },
+      { service: 'AlphaPortal', method: 'POST', path: `/${REFRESH_PATH}` },
+    );
     // 401 means the refresh token itself is dead. Typed so the caller can
     // discard the persisted copy and re-bootstrap; any other status is a
     // transient failure and must NOT cost the user their stored credential.

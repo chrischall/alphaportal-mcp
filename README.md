@@ -45,12 +45,10 @@ the request hot path**. There are two ways it gets that token, tried in order:
    **ContextMint Bridge** browser extension (formerly the fetchproxy extension) — a one-shot
    read that snapshots only the token (a JSON-pointer extraction, so your name/
    email/phone never leave the browser), then closes. Requires the extension
-   installed and a signed-in `*.alphaportal.app` tab. Get ContextMint Bridge from
-   its [releases page](https://github.com/nullnet-app/contextmint-bridge/releases):
-   in Chrome, unzip the chrome build and load it unpacked
-   (`chrome://extensions` → Developer mode → Load unpacked). Safari isn't
-   available yet (it will ship inside the ContextMint app, which has no public
-   download), so use Chrome for now. ContextMint Bridge is the fetchproxy
+   installed and a signed-in `*.alphaportal.app` tab. Chrome and Safari (macOS)
+   are both supported; until the store listings are public, install a build
+   from the bridge's [releases page](https://github.com/nullnet-app/contextmint-bridge/releases)
+   (its README has the sideload steps). ContextMint Bridge is the fetchproxy
    browser extension under its new name, from the same maintainer —
    fetchproxy's own [README](https://github.com/chrischall/fetchproxy#extension)
    points to it. Its source is public at

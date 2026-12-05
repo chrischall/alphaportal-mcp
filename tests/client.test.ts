@@ -2,11 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { WriteOutcomeUnknownError } from '@chrischall/mcp-utils';
 import { AlphaPortalClient } from '../src/client.js';
 import { nullSessionIO, type SessionIO } from '../src/session.js';
+import { fakeJwt } from '@chrischall/mcp-utils/test';
 
-function jwt(exp: number): string {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b64({ alg: 'HS512' })}.${b64({ exp })}.sig`;
-}
+/** A minimal unsigned JWT with the given `exp` (seconds). */
+const jwt = (exp: number): string => fakeJwt({ exp }, { alg: 'HS512' });
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
 function res(status: number, body: unknown): Response {
@@ -71,9 +70,9 @@ describe('AlphaPortalClient auth + envelope', () => {
     try {
       const client = new AlphaPortalClient({ sessionIO: nullSessionIO, fetchImpl: makeFetch({}) });
       expect(client.hasStaticToken()).toBe(false);
-      const err = await client
+      const err = (await client
         .read('AlphaPortal/v1/user-students/list')
-        .catch((e) => e as Error & { hint?: string });
+        .catch((e: unknown) => e)) as Error & { hint?: string };
       expect(err.message).toMatch(/ALPHAPORTAL_REFRESH_TOKEN is not set/);
       // The hint (rendered into the tool text by createMcpServer) names the
       // console one-liner capture path.

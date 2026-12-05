@@ -14,12 +14,10 @@
  * single well-known key.
  */
 
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { readEnvVar } from '@chrischall/mcp-utils';
-import { SessionStore } from '@chrischall/mcp-utils/session';
+import { messageOf } from '@chrischall/mcp-utils';
+import { SessionStore, resolveStateFile } from '@chrischall/mcp-utils/session';
 
-/** Directory (under $HOME) that holds the session file. */
+/** Directory (under `MCP_DATA_DIR`, else $HOME) that holds the session file. */
 export const SESSION_DIR_NAME = '.alphaportal-mcp';
 
 /** The single key used until multi-account support exists. */
@@ -35,11 +33,18 @@ export interface StoredSession extends Record<string, unknown> {
   updatedAt: string;
 }
 
-/** Where the store lives. `ALPHAPORTAL_SESSION_FILE` overrides it (tests do). */
+/**
+ * Where the store lives: `ALPHAPORTAL_SESSION_FILE` outright (tests do), else
+ * `<MCP_DATA_DIR | $HOME>/.alphaportal-mcp/session.json`. `MCP_DATA_DIR` is what
+ * mcp-host injects for `state.dataDir: true` (mint.yaml): a per-registration
+ * volume path, where `$HOME` moves between boots.
+ */
 export function sessionFilePath(): string {
-  return (
-    readEnvVar('ALPHAPORTAL_SESSION_FILE') ?? join(homedir(), SESSION_DIR_NAME, 'session.json')
-  );
+  return resolveStateFile({
+    envVar: 'ALPHAPORTAL_SESSION_FILE',
+    subdir: SESSION_DIR_NAME,
+    fileName: 'session.json',
+  });
 }
 
 const normalizeAccountId = (key: string): string => key.trim().toLowerCase();
@@ -67,7 +72,7 @@ export interface SessionIO {
 function warn(action: string, err: unknown): void {
   // stderr only — stdout is the JSON-RPC channel.
   console.error(
-    `[alphaportal-mcp] could not ${action} the saved refresh token (${(err as Error).message}); ` +
+    `[alphaportal-mcp] could not ${action} the saved refresh token (${messageOf(err)}); ` +
       'continuing without persistence — the token cannot roll forward across restarts.',
   );
 }
