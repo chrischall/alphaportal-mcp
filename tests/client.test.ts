@@ -2,11 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { WriteOutcomeUnknownError } from '@chrischall/mcp-utils';
 import { AlphaPortalClient } from '../src/client.js';
 import { nullSessionIO, type SessionIO } from '../src/session.js';
+import { fakeJwt } from '@chrischall/mcp-utils/test';
 
-function jwt(exp: number): string {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b64({ alg: 'HS512' })}.${b64({ exp })}.sig`;
-}
+/** A minimal unsigned JWT with the given `exp` (seconds). */
+const jwt = (exp: number): string => fakeJwt({ exp }, { alg: 'HS512' });
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
 function res(status: number, body: unknown): Response {

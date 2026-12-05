@@ -1,29 +1,22 @@
-import { describe, it, expect, afterAll, beforeAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import type { AlphaPortalClient } from '../src/client.js';
-import { client } from '../src/client.js';
-import { registerStudentTools } from '../src/tools/students.js';
 import { registerNotificationTools } from '../src/tools/notifications.js';
-import { registerReferenceTools } from '../src/tools/reference.js';
-import { registerWriteTools } from '../src/tools/writes.js';
-import { registerSessionTools } from '../src/tools/session.js';
-import { registerHealthcheckTools } from '../src/tools/healthcheck.js';
-import { createTestHarness } from './helpers.js';
+import {
+  createTestHarness,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  textOf,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
+import { registerAll } from './_registrars.js';
 
 /**
  * Context-group hints (`_meta.mint`, the mcp-host context-groups contract),
  * asserted against the SERVED tools/list — what a host sees — so a tool added
- * without a decision fails here.
+ * without a decision fails here. The contract rules are mcp-utils' kit; the
+ * intent table below is this server's decision.
  */
-interface Listed {
-  name: string;
-  inputSchema: { properties?: Record<string, { enum?: unknown[] }> };
-  annotations?: { readOnlyHint?: boolean };
-  _meta?: { mint?: Record<string, unknown> };
-}
-
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
 
 /** The intent every tool declares — this table is the assertion. */
 const EXPECTED_INTENT: Record<string, string> = {
@@ -44,84 +37,38 @@ const EXPECTED_INTENT: Record<string, string> = {
   alphaportal_set_notification: 'turn-on-off',
 };
 
+function byIntent(table: Record<string, string>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [name, intent] of Object.entries(table)) (out[intent] ??= []).push(name);
+  for (const names of Object.values(out)) names.sort();
+  return out;
+}
+
 describe('_meta.mint on every served tool', () => {
-  let harness: Awaited<ReturnType<typeof createTestHarness>>;
-  let tools: Listed[];
+  let tools: ListedTool[];
 
   beforeAll(async () => {
-    harness = await createTestHarness((server) => {
-      registerStudentTools(server, client);
-      registerNotificationTools(server, client);
-      registerReferenceTools(server, client);
-      registerWriteTools(server, client);
-      registerSessionTools(server, client);
-      registerHealthcheckTools(server, client);
-    });
-    tools = (await harness.client.listTools()).tools as Listed[];
+    tools = await listRegisteredTools(registerAll);
   });
 
-  afterAll(async () => {
-    if (harness) await harness.close();
+  it('meets the host contract: domain school, valid shape, a hint on every tool but the healthcheck', () => {
+    expectMintHintContract(tools, { prefix: 'alphaportal', domain: 'school' });
   });
 
-  it('names every served tool but the healthcheck, so a new tool cannot skip the decision', () => {
-    const names = tools.map((t) => t.name).filter((n) => !n.endsWith('_healthcheck'));
-    expect(names.sort()).toEqual(Object.keys(EXPECTED_INTENT).sort());
-  });
-
-  it.each(Object.entries(EXPECTED_INTENT))('%s declares domain school and intent %s', (name, intent) => {
-    const mint = tools.find((t) => t.name === name)?._meta?.mint;
-    expect(mint, name).toBeDefined();
-    expect(mint!.domain).toBe('school');
-    expect(mint!.intent).toBe(intent);
-  });
-
-  it('every hint is shaped per the host contract', () => {
-    for (const t of tools) {
-      if (t.name.endsWith('_healthcheck')) continue; // registered by mcp-utils, which takes no _meta
-      const mint = t._meta!.mint!;
-      expect(Object.keys(mint).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(mint.domain);
-      expect(INTENTS, t.name).toContain(mint.intent);
-      const props = t.inputSchema.properties ?? {};
-      if ('canonical' in mint) {
-        expect(mint.canonical, t.name).toBe(true);
-        expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-        expect(['whats-new', 'whats-due', 'whats-on'], t.name).toContain(mint.intent);
-        expect(props.view?.enum, t.name).toContain('brief');
-      }
-      if ('subject' in mint) expect(props, t.name).toHaveProperty(mint.subject as string);
-      if ('when' in mint) {
-        const when = mint.when as Record<string, string>;
-        expect(Object.keys(when).sort(), t.name).toEqual(['end', 'start']);
-        expect(props, t.name).toHaveProperty(when.start);
-        expect(props, t.name).toHaveProperty(when.end);
-      }
-      if ('aliases' in mint) {
-        const aliases = mint.aliases as string[];
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
+  it('declares the intent table, so a new tool cannot skip the decision', () => {
+    const report = mintHintReport(tools, { prefix: 'alphaportal' });
+    const actual = Object.fromEntries(
+      Object.entries(report.byIntent).map(([intent, names]) => [intent, [...names].sort()]),
+    );
+    expect(actual).toEqual(byIntent(EXPECTED_INTENT));
   });
 
   it('marks exactly one tool canonical: notifications for whats-new, with no subject or range', () => {
-    const canonical = tools
-      .filter((t) => t._meta?.mint?.canonical === true)
-      .map((t) => [t.name, t._meta!.mint!.intent]);
-    expect(canonical).toEqual([['alphaportal_list_notifications', 'whats-new']]);
-    const mint = tools.find((t) => t.name === 'alphaportal_list_notifications')!._meta!.mint!;
+    expect(mintHintReport(tools, { prefix: 'alphaportal' }).canonical).toEqual(['alphaportal_list_notifications']);
+    const mint = tools.find((t) => t.name === 'alphaportal_list_notifications')!._meta!.mint as Record<string, unknown>;
+    expect(mint.intent).toBe('whats-new');
     expect(mint).not.toHaveProperty('subject');
     expect(mint).not.toHaveProperty('when');
-  });
-
-  it('no write is canonical', () => {
-    for (const t of tools.filter((x) => x.annotations?.readOnlyHint !== true)) {
-      expect(t._meta?.mint?.canonical, t.name).toBeUndefined();
-    }
   });
 });
 
@@ -139,8 +86,7 @@ describe('alphaportal_list_notifications view: "brief"', () => {
   async function brief(payload: unknown): Promise<Record<string, unknown>> {
     harness = await createTestHarness((server) => registerNotificationTools(server, fakeClient(payload)));
     const result = await harness.callTool('alphaportal_list_notifications', { view: 'brief' });
-    const text = (result.content as Array<{ type: string; text: string }>)[0].text;
-    return JSON.parse(text) as Record<string, unknown>;
+    return JSON.parse(textOf(result)) as Record<string, unknown>;
   }
 
   it('answers one line per notification inside the untrusted-data envelope, newest first', async () => {
@@ -234,7 +180,7 @@ describe('alphaportal_list_notifications view: "brief"', () => {
     const upstream = { notifications: [{ title: 'Arrived' }] };
     harness = await createTestHarness((server) => registerNotificationTools(server, fakeClient(upstream)));
     const result = await harness.callTool('alphaportal_list_notifications', {});
-    const parsed = JSON.parse((result.content as Array<{ text: string }>)[0].text) as Record<string, unknown>;
+    const parsed = JSON.parse(textOf(result)) as Record<string, unknown>;
     expect(parsed.untrusted_content).toBe(true);
     expect(parsed.notifications).toEqual(upstream.notifications);
   });

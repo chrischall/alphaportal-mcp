@@ -1,12 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { McpToolError, withCallSignal } from '@chrischall/mcp-utils';
 import { REFRESH_TIMEOUT_MS, refreshAccessToken, refreshTokenExpiryMs } from '../src/auth.js';
+import { fakeJwt } from '@chrischall/mcp-utils/test';
 
-/** Build a minimal JWT with the given `exp` (seconds). */
-function jwt(exp: number): string {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b64({ alg: 'HS512' })}.${b64({ exp })}.sig`;
-}
+/** A minimal unsigned JWT with the given `exp` (seconds). */
+const jwt = (exp: number): string => fakeJwt({ exp }, { alg: 'HS512' });
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
