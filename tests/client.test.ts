@@ -71,9 +71,9 @@ describe('AlphaPortalClient auth + envelope', () => {
     try {
       const client = new AlphaPortalClient({ sessionIO: nullSessionIO, fetchImpl: makeFetch({}) });
       expect(client.hasStaticToken()).toBe(false);
-      const err = await client
+      const err = (await client
         .read('AlphaPortal/v1/user-students/list')
-        .catch((e) => e as Error & { hint?: string });
+        .catch((e: unknown) => e)) as Error & { hint?: string };
       expect(err.message).toMatch(/ALPHAPORTAL_REFRESH_TOKEN is not set/);
       // The hint (rendered into the tool text by createMcpServer) names the
       // console one-liner capture path.
