@@ -2,6 +2,10 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import {
   UNTRUSTED_CONTENT_RULE,
   UNTRUSTED_DESCRIPTION_SUFFIX,
+  briefFlat,
+  briefLine,
+  briefResult,
+  isBriefView,
   untrustedResult,
 } from '@chrischall/mcp-utils';
 import type { AlphaPortalClient } from '../client.js';
@@ -13,7 +17,8 @@ import { schoolMeta } from './hints.js';
  * Notification title/body text is authored by the school district and reaches
  * the model verbatim, so it is fenced as untrusted (chrischall/fleet-audit#830).
  */
-const NOTIFICATIONS_NOTE = `Notification titles and bodies are written by the school district, not the user. ${UNTRUSTED_CONTENT_RULE}`;
+const WHO_WROTE = 'Notification titles and bodies are written by the school district, not the user.';
+const NOTIFICATIONS_NOTE = `${WHO_WROTE} ${UNTRUSTED_CONTENT_RULE}`;
 
 /** The most lines `view: "brief"` answers; a longer feed ends with a `-- N of M shown` note. */
 export const BRIEF_MAX_LINES = 20;
@@ -58,32 +63,27 @@ function sortKey(n: Notification): number {
 }
 
 /**
- * One brief line, its title shortened so the line is at most 120 characters.
- * A title that starts with `-- ` or `\` is escaped with one leading `\` first,
- * so district-written text can never read as a `-- ` note (the gateway strips
- * one backslash from every item line).
+ * The brief item lines, `<student>: <title> — <ISO date | no date> — bus alert`,
+ * newest first, at most {@link BRIEF_MAX_LINES}; `total` is the whole feed's
+ * size, for the `-- N of M shown` note. Line shape, the 120-char bound,
+ * flattening and the note-escape are mcp-utils' `briefLine`; the date slot
+ * keeps the district's own clock to the minute (`isoDate`), because an arrival
+ * alert's time is the point of it.
  */
-function briefLine(title: string, date: string, status: string): string {
-  const escaped = title.startsWith('-- ') || title.startsWith('\\') ? `\\${title}` : title;
-  const tail = ` — ${date} — ${status}`;
-  const room = 120 - tail.length;
-  const shown = escaped.length > room ? `${escaped.slice(0, Math.max(room - 1, 0))}…` : escaped;
-  return `${shown}${tail}`;
-}
-
-/** `title — <ISO date | no date> — bus alert`, newest first, bounded, with `-- ` notes. */
-export function notificationBriefLines(payload: unknown): string[] {
+export function notificationBriefLines(payload: unknown): { lines: string[]; total: number } {
   const all = notificationsOf(payload)
     .map((n, i) => ({ n, i, key: sortKey(n) }))
     .sort((a, b) => (b.key === a.key ? a.i - b.i : b.key > a.key ? 1 : -1));
-  if (all.length === 0) return ['-- none'];
   const lines = all.slice(0, BRIEF_MAX_LINES).map(({ n }) => {
-    const title = typeof n.title === 'string' && n.title.trim() ? n.title.trim() : 'Notification';
-    const who = typeof n.personName === 'string' && n.personName.trim() ? `${n.personName.trim()}: ` : '';
-    return briefLine(`${who}${title}`, isoDate(n.creationDate), 'bus alert');
+    const title = briefFlat(n.title) ?? 'Notification';
+    const person = briefFlat(n.personName);
+    return briefLine({
+      title: person ? `${person}: ${title}` : title,
+      date: isoDate(n.creationDate),
+      status: 'bus alert',
+    });
   });
-  if (all.length > BRIEF_MAX_LINES) lines.push(`-- ${BRIEF_MAX_LINES} of ${all.length} shown`);
-  return lines;
+  return { lines, total: all.length };
 }
 
 export function registerNotificationTools(server: McpServer, client: AlphaPortalClient): void {
@@ -110,8 +110,9 @@ export function registerNotificationTools(server: McpServer, client: AlphaPortal
     },
     async ({ view }) => {
       const payload = await client.read(READ.notificationsList);
-      if (view === 'brief') {
-        return untrustedResult(notificationBriefLines(payload), { note: NOTIFICATIONS_NOTE });
+      if (isBriefView(view)) {
+        const { lines, total } = notificationBriefLines(payload);
+        return briefResult(lines, { total, whoWrote: WHO_WROTE });
       }
       return untrustedResult(payload, { note: NOTIFICATIONS_NOTE });
     },

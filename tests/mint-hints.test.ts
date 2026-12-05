@@ -193,6 +193,18 @@ describe('alphaportal_list_notifications view: "brief"', () => {
     expect(lines[4]).toBe('Student A: -- inner — 2026-10-31T08:00 — bus alert');
   });
 
+  it('flattens control characters and newlines in district text onto one line', async () => {
+    const out = await brief({
+      notifications: [{ personName: 'Student\tA', title: 'Arrived\nat\u0000 school  ', creationDate: '2026-11-04T08:00:00' }],
+    });
+    expect(out.data).toEqual(['Student A: Arrived at school — 2026-11-04T08:00 — bus alert']);
+  });
+
+  it('escapes a bare "--" title, which the date tail would turn into a note', async () => {
+    const out = await brief({ notifications: [{ title: '--', creationDate: '2026-11-04T08:00:00' }] });
+    expect(out.data).toEqual(['\\-- — 2026-11-04T08:00 — bus alert']);
+  });
+
   it('accepts an epoch-millisecond date as an ISO date', async () => {
     const out = await brief({ notifications: [{ title: 'Arrived', creationDate: Date.UTC(2026, 10, 4, 12, 30) }] });
     expect(out.data).toEqual(['Arrived — 2026-11-04T12:30Z — bus alert']);

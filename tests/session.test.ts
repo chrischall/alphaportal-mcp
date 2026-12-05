@@ -1,8 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSessionIO, diskSessionIO, nullSessionIO, openSessionStore } from '../src/session.js';
+import {
+  SESSION_DIR_NAME,
+  createSessionIO,
+  diskSessionIO,
+  nullSessionIO,
+  openSessionStore,
+  sessionFilePath,
+} from '../src/session.js';
 
 let dir: string;
 let file: string;
@@ -57,5 +64,33 @@ describe('null session IO', () => {
   it('never persists and always loads null', () => {
     nullSessionIO.save('default', 'rt');
     expect(nullSessionIO.load('default')).toBeNull();
+  });
+});
+
+describe('session file location', () => {
+  const saved = { file: process.env.ALPHAPORTAL_SESSION_FILE, data: process.env.MCP_DATA_DIR };
+  afterEach(() => {
+    for (const [k, v] of [['ALPHAPORTAL_SESSION_FILE', saved.file], ['MCP_DATA_DIR', saved.data]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it('ALPHAPORTAL_SESSION_FILE wins outright', () => {
+    process.env.ALPHAPORTAL_SESSION_FILE = file;
+    process.env.MCP_DATA_DIR = join(dir, 'data');
+    expect(sessionFilePath()).toBe(file);
+  });
+
+  it('lives under MCP_DATA_DIR (mint.yaml state.dataDir) when the host injects one', () => {
+    delete process.env.ALPHAPORTAL_SESSION_FILE;
+    process.env.MCP_DATA_DIR = join(dir, 'data');
+    expect(sessionFilePath()).toBe(join(dir, 'data', SESSION_DIR_NAME, 'session.json'));
+  });
+
+  it('falls back to $HOME/.alphaportal-mcp/session.json', () => {
+    delete process.env.ALPHAPORTAL_SESSION_FILE;
+    delete process.env.MCP_DATA_DIR;
+    expect(sessionFilePath()).toBe(join(homedir(), SESSION_DIR_NAME, 'session.json'));
   });
 });

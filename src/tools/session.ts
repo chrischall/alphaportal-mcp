@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, minifiedResult } from '@chrischall/mcp-utils';
+import { McpToolError, messageOf, minifiedResult } from '@chrischall/mcp-utils';
 import type { AlphaPortalClient } from '../client.js';
 import { READ } from '../endpoints.js';
 import { z } from 'zod';
@@ -37,7 +37,7 @@ export function registerSessionTools(server: McpServer, client: AlphaPortalClien
         return minifiedResult({
           authenticated: false,
           hasStaticToken: client.hasStaticToken(),
-          note: (err as Error).message,
+          note: messageOf(err),
           // The "no credentials" error carries the onboarding steps (sign in
           // with the bridge, or the DevTools capture one-liner) on `hint`; a
           // returned result would otherwise drop them.
