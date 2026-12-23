@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2](https://github.com/chrischall/alphaportal-mcp/compare/v1.3.1...v1.3.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#130](https://github.com/chrischall/alphaportal-mcp/issues/130)) ([17210b6](https://github.com/chrischall/alphaportal-mcp/commit/17210b692ac617c4b6125c603241dee4a8dab91a))
+* **deps:** bump the production-dependencies group with 3 updates ([#127](https://github.com/chrischall/alphaportal-mcp/issues/127)) ([752d6af](https://github.com/chrischall/alphaportal-mcp/commit/752d6afd6232cc99d19dd0ed6c65ec2e4fa51722))
+
 ## [1.3.1](https://github.com/chrischall/alphaportal-mcp/compare/v1.3.0...v1.3.1) (2026-12-15)
 
 
